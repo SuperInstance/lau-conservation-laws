@@ -93,8 +93,11 @@ impl ConservationVerifier {
             }
         }
         verifier.record(initial);
-        verifier.record(worst);
-        verifier.record(scheme.total());
+        // With no step taken there is only one reading, which proves nothing.
+        if n_steps > 0 {
+            verifier.record(worst);
+            verifier.record(scheme.total());
+        }
         verifier.verify()
     }
 

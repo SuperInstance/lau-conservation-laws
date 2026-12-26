@@ -117,7 +117,7 @@ pub fn discretize_symmetry(symmetry: &Symmetry, n_steps: usize) -> Vec<DMatrix<f
     (0..n_steps)
         .map(|k| {
             let angle = epsilon * k as f64;
-            // First-order approximation: I + angle * G
+            // exp(angle * G)
             symmetry.generator.scale(angle).exp()
         })
         .collect()

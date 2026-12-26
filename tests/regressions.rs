@@ -135,3 +135,10 @@ fn finite_volume_empty_and_verifier_evidence() {
     }
     assert!(!v.verify().passed);
 }
+
+#[test]
+fn zero_steps_is_not_evidence() {
+    let mut s = FiniteVolumeScheme::new(2, DVector::zeros(2), 1.0, 0.5, B::Periodic);
+    assert!(!ConservationVerifier::verify_fv_scheme(&mut s, 1.0, 0, 1e-9).passed);
+    assert!(ConservationVerifier::verify_fv_scheme(&mut s, 1.0, 1, 1e-9).passed);
+}

@@ -109,15 +109,15 @@ assert!(grid.check_conservation(total_0, 1e-10));
 
 | Module | Key Types | Purpose |
 |--------|-----------|---------|
-| `conservation` | `ConservedQuantity` (Scalar/Vector/Tensor) || Algebra of conserved quantities |
-| `noether` | `Symmetry`, `NoetherPair` || Discretized Noether's theorem |
-| `finite_volume` | `FiniteVolumeScheme`, `Stencil`, `Flux` || 1-D upwind finite volume |
-| `verification` | `ConservationVerifier`, `VerificationResult` || Multi-step conservation tracking |
-| `crdt` | `SmartCRDT`, `CrdtOp` || Node charges, transfers and history |
-| `spectral` | `SpectralConservation` || Parseval / L² norm conservation |
-| `agent` | `Agent`, `AgentFleet` || Charge-conserving agent transfers |
-| `entropy` | `EntropyTracker` || Shannon/Boltzmann entropy, second-law checks |
-| `cudaclaw` | `CellAgent`, `CellGrid` || Cell agents with upwind flux (CPU) |
+| `conservation` | `ConservedQuantity` (Scalar/Vector/Tensor) | Algebra of conserved quantities |
+| `noether` | `Symmetry`, `NoetherPair` | Discretized Noether's theorem |
+| `finite_volume` | `FiniteVolumeScheme`, `Stencil`, `Flux` | 1-D upwind finite volume |
+| `verification` | `ConservationVerifier`, `VerificationResult` | Multi-step conservation tracking |
+| `crdt` | `SmartCRDT`, `CrdtOp` | Node charges, transfers and history |
+| `spectral` | `SpectralConservation` | Parseval / L² norm conservation |
+| `agent` | `Agent`, `AgentFleet` | Charge-conserving agent transfers |
+| `entropy` | `EntropyTracker` | Shannon/Boltzmann entropy, second-law checks |
+| `cudaclaw` | `CellAgent`, `CellGrid` | Cell agents with upwind flux (CPU) |
 
 All types derive `Serialize`/`Deserialize` and `Clone`.
 
