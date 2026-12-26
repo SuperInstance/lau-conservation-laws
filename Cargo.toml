@@ -1,10 +1,12 @@
 [package]
 name = "lau-conservation-laws"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/SuperInstance/lau-conservation-laws"
-description = "Conservation laws in discrete systems — Noether's theorem, finite-volume schemes, and CRDT conservation for agent fleets"
+description = "Small discrete conservation checks: linear Noether charge, 1-D upwind finite volume, and charge bookkeeping for agent fleets"
+exclude = ["AGENT.md", "CLAUDE.md", "memory/", "target/"]
+readme = "README.md"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

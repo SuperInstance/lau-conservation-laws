@@ -32,7 +32,19 @@ pub struct AgentFleet {
 impl AgentFleet {
     pub fn new(agents: Vec<Agent>) -> Self {
         let total: f64 = agents.iter().map(|a| a.charge).sum();
-        let map: HashMap<String, Agent> = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
+        // Entries with the same id are one agent: their charges add up.
+        let mut map: HashMap<String, Agent> = HashMap::new();
+        for a in agents {
+            match map.get_mut(&a.id) {
+                Some(seen) => {
+                    seen.charge += a.charge;
+                    seen.metadata.extend(a.metadata);
+                }
+                None => {
+                    map.insert(a.id.clone(), a);
+                }
+            }
+        }
         AgentFleet {
             agents: map,
             initial_total: total,
@@ -49,8 +61,17 @@ impl AgentFleet {
         if !self.agents.contains_key(from) || !self.agents.contains_key(to) {
             return Err("Agent not found".into());
         }
-        let from_charge = self.agents.get(from).map(|a| a.charge).unwrap_or(0.0);
-        if from_charge < amount - 1e-10 {
+        if !amount.is_finite() || amount < 0.0 {
+            return Err("Amount must be finite and not negative".into());
+        }
+        let from_charge = self.agents[from].charge;
+        let to_charge = self.agents[to].charge;
+        if !(from_charge.is_finite() && (to_charge + amount).is_finite()) {
+            return Err("Charge is not finite".into());
+        }
+        // Allow only rounding error, relative to the numbers involved.
+        let slack = 4.0 * f64::EPSILON * from_charge.abs().max(amount);
+        if amount - from_charge > slack {
             return Err("Insufficient charge".into());
         }
         self.agents.get_mut(from).unwrap().charge -= amount;

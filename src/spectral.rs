@@ -39,7 +39,7 @@ impl SpectralConservation {
 
     /// Check Parseval's theorem: physical L2 ≈ spectral L2.
     pub fn check_parseval(&self) -> bool {
-        if self.physical_norms.len() != self.spectral_norms.len() {
+        if self.physical_norms.is_empty() || self.physical_norms.len() != self.spectral_norms.len() {
             return false;
         }
         self.physical_norms.iter().zip(self.spectral_norms.iter())
@@ -49,7 +49,7 @@ impl SpectralConservation {
     /// Check that physical L2 norm is conserved over time.
     pub fn check_conservation(&self) -> bool {
         if self.physical_norms.len() < 2 {
-            return true;
+            return false;
         }
         let first = self.physical_norms[0];
         self.physical_norms.iter().all(|n| (n - first).abs() < self.tolerance)
@@ -57,6 +57,9 @@ impl SpectralConservation {
 
     /// Compute the relative L2 error between two states.
     pub fn relative_l2_error(a: &[f64], b: &[f64]) -> f64 {
+        if a.len() != b.len() {
+            return f64::NAN;
+        }
         let diff: f64 = a.iter().zip(b.iter()).map(|(x, y)| (x - y) * (x - y)).sum::<f64>().sqrt();
         let norm_a: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
         if norm_a < 1e-15 { diff } else { diff / norm_a }
@@ -68,7 +71,14 @@ impl SpectralConservation {
         let n = coeffs.len();
         let k_factor = 2.0 * std::f64::consts::PI / (n as f64 * dx);
         coeffs.iter().enumerate().map(|(k, c)| {
-            let freq = if k <= n / 2 { k as f64 } else { k as f64 - n as f64 };
+            // The Nyquist mode of an even-length grid has no real derivative.
+            let freq = if 2 * k == n {
+                0.0
+            } else if 2 * k < n {
+                k as f64
+            } else {
+                k as f64 - n as f64
+            };
             c.scale(Complex64::new(0.0, k_factor * freq))
         }).collect()
     }

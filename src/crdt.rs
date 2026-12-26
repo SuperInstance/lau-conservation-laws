@@ -5,7 +5,7 @@
 //! whose merge operation conserves a "charge" quantity.
 
 use serde::{Serialize, Deserialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A CRDT operation that carries a charge delta.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,6 +26,9 @@ pub struct SmartCRDT {
     pub log: HashMap<String, f64>,
     /// Last seen timestamp per node.
     pub last_seen: HashMap<String, u64>,
+    /// Ids of the operations already counted in `charge`.
+    #[serde(default)]
+    pub applied: HashSet<String>,
 }
 
 impl SmartCRDT {
@@ -35,49 +38,84 @@ impl SmartCRDT {
             charge: initial_charge,
             log: HashMap::new(),
             last_seen: HashMap::new(),
+            applied: HashSet::new(),
         }
     }
 
-    /// Apply a local operation (adds to charge).
-    pub fn apply_local(&mut self, op: CrdtOp) {
-        if !self.log.contains_key(&op.id) {
-            self.charge += op.charge_delta;
-            self.log.insert(op.id, op.charge_delta);
-            self.last_seen.insert(self.node_id.clone(), op.timestamp);
+    /// Apply an operation to this node's charge. Returns false, and changes
+    /// nothing, if the id is already in the log or the delta is not finite.
+    pub fn apply_local(&mut self, op: CrdtOp) -> bool {
+        if self.log.contains_key(&op.id) || !(self.charge + op.charge_delta).is_finite() {
+            return false;
         }
+        self.charge += op.charge_delta;
+        self.applied.insert(op.id.clone());
+        self.log.insert(op.id, op.charge_delta);
+        let seen = self.last_seen.entry(self.node_id.clone()).or_insert(0);
+        *seen = (*seen).max(op.timestamp);
+        true
     }
 
-    /// Merge operations from another node. Total charge across all nodes is conserved.
+    /// Merge another state into this one.
+    ///
+    /// From a replica of the same node (same `node_id`, same starting charge),
+    /// the operations not yet counted here are added to `charge`. From a
+    /// different node, only its history is recorded: its operations already
+    /// count in its own charge, so the fleet total does not change.
     pub fn merge(&mut self, other: &SmartCRDT) {
         for (id, &delta) in &other.log {
-            if !self.log.contains_key(id) {
-                self.log.insert(id.clone(), delta);
-                // We do NOT change local charge — the operation was already accounted for
-                // on the other node. Total system charge is preserved.
+            self.log.entry(id.clone()).or_insert(delta);
+        }
+        if other.node_id == self.node_id {
+            for id in &other.applied {
+                if let Some(&delta) = other.log.get(id) {
+                    if self.applied.insert(id.clone()) {
+                        self.charge += delta;
+                    }
+                }
             }
         }
-        // Update last-seen timestamps
         for (node, &ts) in &other.last_seen {
-            self.last_seen.insert(node.clone(), ts);
+            let seen = self.last_seen.entry(node.clone()).or_insert(0);
+            *seen = (*seen).max(ts);
         }
     }
 
-    /// Transfer charge to another node (conservative: sum is preserved).
-    pub fn transfer(&mut self, target: &mut SmartCRDT, amount: f64, op_id: &str, ts: u64) {
-        self.charge -= amount;
-        target.charge += amount;
-        let op = CrdtOp {
+    /// Move charge from this node to `target` under one operation id.
+    /// Repeating a completed transfer does nothing.
+    pub fn transfer(
+        &mut self,
+        target: &mut SmartCRDT,
+        amount: f64,
+        op_id: &str,
+        ts: u64,
+    ) -> Result<(), String> {
+        if !amount.is_finite()
+            || amount < 0.0
+            || !(self.charge - amount).is_finite()
+            || !(target.charge + amount).is_finite()
+        {
+            return Err("amount must be finite and not negative".into());
+        }
+        let recv_id = format!("{op_id}_recv");
+        match (self.log.get(op_id), target.log.get(&recv_id)) {
+            (None, None) => {}
+            (Some(&a), Some(&b)) if a == -amount && b == amount => return Ok(()),
+            _ => return Err(format!("operation id {op_id} is already in use")),
+        }
+        let out = CrdtOp {
             id: op_id.to_string(),
             charge_delta: -amount,
             timestamp: ts,
         };
-        let op_target = CrdtOp {
-            id: format!("{}_recv", op_id),
+        let received = CrdtOp {
+            id: recv_id,
             charge_delta: amount,
             timestamp: ts,
         };
-        self.log.insert(op.id, -amount);
-        target.log.insert(op_target.id, amount);
+        self.apply_local(out);
+        target.apply_local(received);
+        Ok(())
     }
 
     /// Total charge in this node.
@@ -146,7 +184,7 @@ mod tests {
         let mut a = SmartCRDT::new("a", 100.0);
         let mut b = SmartCRDT::new("b", 50.0);
         let before = a.charge + b.charge;
-        a.transfer(&mut b, 30.0, "t1", 1);
+        a.transfer(&mut b, 30.0, "t1", 1).unwrap();
         let after = a.charge + b.charge;
         assert!((before - after).abs() < 1e-10);
         assert!((a.charge - 70.0).abs() < 1e-10);

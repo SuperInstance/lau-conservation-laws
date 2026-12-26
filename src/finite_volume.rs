@@ -31,7 +31,6 @@ pub struct Stencil {
 
 impl Stencil {
     pub fn new(cells: Vec<usize>, weights: Vec<f64>, center: usize) -> Self {
-        assert_eq!(cells.len(), weights.len());
         Stencil { cells, weights, center }
     }
 
@@ -61,7 +60,12 @@ impl Stencil {
 
     /// Apply stencil to a state vector, returning weighted sum.
     pub fn apply(&self, state: &DVector<f64>) -> f64 {
-        self.cells.iter().zip(self.weights.iter()).map(|(&c, &w)| w * state[c]).sum()
+        if self.cells.len() != self.weights.len() || self.cells.iter().any(|&c| c >= state.nrows())
+        {
+            return f64::NAN;
+        }
+        let terms = self.cells.iter().zip(self.weights.iter());
+        terms.map(|(&c, &w)| w * state[c]).sum()
     }
 }
 
@@ -97,7 +101,8 @@ pub enum BoundaryCondition {
 
 impl FiniteVolumeScheme {
     pub fn new(n_cells: usize, initial: DVector<f64>, dx: f64, dt: f64, boundary: BoundaryCondition) -> Self {
-        assert_eq!(initial.nrows(), n_cells);
+        // The state is the authority on the number of cells.
+        let n_cells = if initial.nrows() == n_cells { n_cells } else { initial.nrows() };
         let stencils = Self::build_stencils(n_cells, &boundary);
         FiniteVolumeScheme {
             n_cells,
@@ -138,37 +143,47 @@ impl FiniteVolumeScheme {
     /// Compute all face fluxes.
     pub fn compute_fluxes(&self, velocity: f64) -> Vec<Flux> {
         let mut fluxes = Vec::new();
+        // `n_cells` and `state` are public fields; never index past either.
+        let n = self.n_cells.min(self.state.nrows());
+        if n == 0 {
+            return fluxes;
+        }
         // n_cells + 1 faces for n_cells cells
-        for face in 0..=self.n_cells {
+        for face in 0..=n {
             let (left, right) = match self.boundary {
                 BoundaryCondition::Periodic => {
-                    let l = if face == 0 { self.n_cells - 1 } else { face - 1 };
-                    let r = if face == self.n_cells { 0 } else { face };
+                    let l = if face == 0 { n - 1 } else { face - 1 };
+                    let r = if face == n { 0 } else { face };
                     (l, r)
                 }
                 BoundaryCondition::Neumann => {
                     let l = if face == 0 { 0 } else { face - 1 };
-                    let r = if face == self.n_cells { self.n_cells - 1 } else { face };
+                    let r = if face == n { n - 1 } else { face };
                     (l, r)
                 }
                 BoundaryCondition::Reflecting => {
                     let l = if face == 0 { 0 } else { face - 1 };
-                    let r = if face == self.n_cells { self.n_cells - 1 } else { face };
+                    let r = if face == n { n - 1 } else { face };
                     (l, r)
                 }
                 BoundaryCondition::Dirichlet(_, _) => {
                     let l = if face == 0 { 0 } else { face - 1 };
-                    let r = if face == self.n_cells { self.n_cells - 1 } else { face };
+                    let r = if face == n { n - 1 } else { face };
                     (l, r)
                 }
             };
 
             // Upwind flux
-            let flux_value = if velocity >= 0.0 {
-                velocity * self.state[left]
-            } else {
-                velocity * self.state[right]
+            // Value on the upwind side; beyond a wall there is a ghost cell.
+            let upwind = match self.boundary {
+                BoundaryCondition::Dirichlet(a, _) if face == 0 && velocity >= 0.0 => a,
+                BoundaryCondition::Dirichlet(_, b) if face == n && velocity < 0.0 => b,
+                _ if velocity >= 0.0 => self.state[left],
+                _ => self.state[right],
             };
+            let wall = matches!(self.boundary, BoundaryCondition::Reflecting)
+                && (face == 0 || face == n);
+            let flux_value = if wall { 0.0 } else { velocity * upwind };
             fluxes.push(Flux::new(flux_value, face, left, right));
         }
         fluxes
@@ -184,7 +199,7 @@ impl FiniteVolumeScheme {
     pub fn step(&self, velocity: f64) -> DVector<f64> {
         let fluxes = self.compute_fluxes(velocity);
         let mut new_state = self.state.clone();
-        for i in 0..self.n_cells {
+        for i in 0..fluxes.len().saturating_sub(1) {
             let flux_left = fluxes[i].value;
             let flux_right = fluxes[i + 1].value;
             // dQ/dt = -(F_right - F_left) / dx
@@ -200,37 +215,35 @@ impl FiniteVolumeScheme {
         }
     }
 
-    /// Assemble the flux matrix A such that dQ/dt = A*Q.
+    /// Linear part of one step, as a matrix. With Dirichlet boundaries the
+    /// step also adds a constant from the boundary values. Empty above 4096
+    /// cells.
     pub fn flux_matrix(&self, velocity: f64) -> DMatrix<f64> {
-        let n = self.n_cells;
-        let alpha = velocity * self.dt / self.dx;
+        let n = self.n_cells.min(self.state.nrows());
+        if n > 4096 {
+            return DMatrix::zeros(0, 0);
+        }
+        let mut probe = self.clone();
+        if let BoundaryCondition::Dirichlet(_, _) = probe.boundary {
+            probe.boundary = BoundaryCondition::Dirichlet(0.0, 0.0);
+        }
+        probe.state = DVector::zeros(n);
         let mut a = DMatrix::zeros(n, n);
-
-        for i in 0..n {
-            if velocity >= 0.0 {
-                // Upwind: flux depends on left cell
-                a[(i, i)] += 1.0 - alpha;
-                if i > 0 || matches!(self.boundary, BoundaryCondition::Periodic) {
-                    let left = if i == 0 { n - 1 } else { i - 1 };
-                    a[(i, left)] += alpha;
-                }
-            } else {
-                a[(i, i)] += 1.0 + alpha;
-                if i < n - 1 || matches!(self.boundary, BoundaryCondition::Periodic) {
-                    let right = if i == n - 1 { 0 } else { i + 1 };
-                    a[(i, right)] -= alpha;
-                }
-            }
+        for j in 0..n {
+            probe.state[j] = 1.0;
+            a.set_column(j, &probe.step(velocity));
+            probe.state[j] = 0.0;
         }
         a
     }
 
-    /// Check conservation: total before and after should match.
+    /// Whether one step keeps the total, to rounding error relative to the
+    /// size of the cells. Stability (`|v| dt / dx <= 1`) is not checked.
     pub fn check_conservation(&self, velocity: f64) -> bool {
-        let total_before = self.total();
         let new_state = self.step(velocity);
         let total_after: f64 = new_state.iter().sum();
-        (total_before - total_after).abs() < 1e-8
+        let scale: f64 = self.state.iter().chain(new_state.iter()).map(|x| x.abs()).sum();
+        scale.is_finite() && (self.total() - total_after).abs() <= 1e-12 * scale
     }
 }
 
