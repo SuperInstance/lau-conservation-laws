@@ -3,7 +3,7 @@
 //! For linear PDEs with constant coefficients, spectral methods exactly conserve
 //! the L2 norm (Parseval's theorem). This module verifies spectral conservation.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Spectral conservation tracker: monitors L2 norm in physical and spectral space.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,27 +39,44 @@ impl SpectralConservation {
 
     /// Check Parseval's theorem: physical L2 ≈ spectral L2.
     pub fn check_parseval(&self) -> bool {
-        if self.physical_norms.len() != self.spectral_norms.len() {
+        if self.physical_norms.is_empty() || self.physical_norms.len() != self.spectral_norms.len()
+        {
             return false;
         }
-        self.physical_norms.iter().zip(self.spectral_norms.iter())
+        self.physical_norms
+            .iter()
+            .zip(self.spectral_norms.iter())
             .all(|(p, s)| (p - s).abs() < self.tolerance)
     }
 
     /// Check that physical L2 norm is conserved over time.
     pub fn check_conservation(&self) -> bool {
         if self.physical_norms.len() < 2 {
-            return true;
+            return false;
         }
         let first = self.physical_norms[0];
-        self.physical_norms.iter().all(|n| (n - first).abs() < self.tolerance)
+        self.physical_norms
+            .iter()
+            .all(|n| (n - first).abs() < self.tolerance)
     }
 
     /// Compute the relative L2 error between two states.
     pub fn relative_l2_error(a: &[f64], b: &[f64]) -> f64 {
-        let diff: f64 = a.iter().zip(b.iter()).map(|(x, y)| (x - y) * (x - y)).sum::<f64>().sqrt();
+        if a.len() != b.len() {
+            return f64::NAN;
+        }
+        let diff: f64 = a
+            .iter()
+            .zip(b.iter())
+            .map(|(x, y)| (x - y) * (x - y))
+            .sum::<f64>()
+            .sqrt();
         let norm_a: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
-        if norm_a < 1e-15 { diff } else { diff / norm_a }
+        if norm_a < 1e-15 {
+            diff
+        } else {
+            diff / norm_a
+        }
     }
 
     /// Spectral derivative via DFT (naive, for verification).
@@ -67,10 +84,21 @@ impl SpectralConservation {
     pub fn spectral_derivative(coeffs: &[Complex64], dx: f64) -> Vec<Complex64> {
         let n = coeffs.len();
         let k_factor = 2.0 * std::f64::consts::PI / (n as f64 * dx);
-        coeffs.iter().enumerate().map(|(k, c)| {
-            let freq = if k <= n / 2 { k as f64 } else { k as f64 - n as f64 };
-            c.scale(Complex64::new(0.0, k_factor * freq))
-        }).collect()
+        coeffs
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                // The Nyquist mode of an even-length grid has no real derivative.
+                let freq = if 2 * k == n {
+                    0.0
+                } else if 2 * k < n {
+                    k as f64
+                } else {
+                    k as f64 - n as f64
+                };
+                c.scale(Complex64::new(0.0, k_factor * freq))
+            })
+            .collect()
     }
 }
 
@@ -82,14 +110,18 @@ pub struct Complex64 {
 }
 
 impl Complex64 {
-    pub fn new(re: f64, im: f64) -> Self { Complex64 { re, im } }
+    pub fn new(re: f64, im: f64) -> Self {
+        Complex64 { re, im }
+    }
     pub fn scale(&self, factor: Complex64) -> Complex64 {
         Complex64 {
             re: self.re * factor.re - self.im * factor.im,
             im: self.re * factor.im + self.im * factor.re,
         }
     }
-    pub fn norm_sq(&self) -> f64 { self.re * self.re + self.im * self.im }
+    pub fn norm_sq(&self) -> f64 {
+        self.re * self.re + self.im * self.im
+    }
 }
 
 #[cfg(test)]

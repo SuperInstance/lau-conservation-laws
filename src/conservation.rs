@@ -1,7 +1,7 @@
 //! Conservation law types: scalar, vector, and tensor conserved quantities.
 
-use nalgebra::{DVector, DMatrix};
-use serde::{Serialize, Deserialize};
+use nalgebra::{DMatrix, DVector};
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// A conserved quantity tracked through discrete time steps.
@@ -37,7 +37,9 @@ impl ConservedQuantity {
             (ConservedQuantity::Scalar(a), ConservedQuantity::Scalar(b)) => {
                 Some(ConservedQuantity::Scalar(a + b))
             }
-            (ConservedQuantity::Vector(a), ConservedQuantity::Vector(b)) if a.nrows() == b.nrows() => {
+            (ConservedQuantity::Vector(a), ConservedQuantity::Vector(b))
+                if a.nrows() == b.nrows() =>
+            {
                 Some(ConservedQuantity::Vector(a + b))
             }
             (ConservedQuantity::Tensor(a), ConservedQuantity::Tensor(b))
@@ -55,7 +57,9 @@ impl ConservedQuantity {
             (ConservedQuantity::Scalar(a), ConservedQuantity::Scalar(b)) => {
                 Some(ConservedQuantity::Scalar(a - b))
             }
-            (ConservedQuantity::Vector(a), ConservedQuantity::Vector(b)) if a.nrows() == b.nrows() => {
+            (ConservedQuantity::Vector(a), ConservedQuantity::Vector(b))
+                if a.nrows() == b.nrows() =>
+            {
                 Some(ConservedQuantity::Vector(a - b))
             }
             (ConservedQuantity::Tensor(a), ConservedQuantity::Tensor(b))
@@ -110,9 +114,7 @@ impl ConservedQuantity {
     pub fn zero_like(&self) -> ConservedQuantity {
         match self {
             ConservedQuantity::Scalar(_) => ConservedQuantity::Scalar(0.0),
-            ConservedQuantity::Vector(v) => {
-                ConservedQuantity::Vector(DVector::zeros(v.nrows()))
-            }
+            ConservedQuantity::Vector(v) => ConservedQuantity::Vector(DVector::zeros(v.nrows())),
             ConservedQuantity::Tensor(m) => {
                 ConservedQuantity::Tensor(DMatrix::zeros(m.nrows(), m.ncols()))
             }
@@ -124,8 +126,19 @@ impl fmt::Display for ConservedQuantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConservedQuantity::Scalar(s) => write!(f, "Scalar({:.6})", s),
-            ConservedQuantity::Vector(v) => write!(f, "Vector(d={}, total={:.6})", v.nrows(), v.iter().sum::<f64>()),
-            ConservedQuantity::Tensor(m) => write!(f, "Tensor({}x{}, total={:.6})", m.nrows(), m.ncols(), m.iter().sum::<f64>()),
+            ConservedQuantity::Vector(v) => write!(
+                f,
+                "Vector(d={}, total={:.6})",
+                v.nrows(),
+                v.iter().sum::<f64>()
+            ),
+            ConservedQuantity::Tensor(m) => write!(
+                f,
+                "Tensor({}x{}, total={:.6})",
+                m.nrows(),
+                m.ncols(),
+                m.iter().sum::<f64>()
+            ),
         }
     }
 }
@@ -166,7 +179,12 @@ impl ConservationLaw {
     }
 
     /// Verify that the law holds between two states.
-    pub fn verify(&self, before: &ConservedQuantity, after: &ConservedQuantity, tolerance: f64) -> bool {
+    pub fn verify(
+        &self,
+        before: &ConservedQuantity,
+        after: &ConservedQuantity,
+        tolerance: f64,
+    ) -> bool {
         let diff = before.sub(after);
         match diff {
             Some(d) => d.norm() < tolerance,
@@ -215,7 +233,10 @@ mod tests {
         let a = ConservedQuantity::Vector(DVector::from_vec(vec![1.0, 2.0]));
         let b = ConservedQuantity::Vector(DVector::from_vec(vec![3.0, 4.0]));
         let c = a.add(&b).unwrap();
-        assert_eq!(c, ConservedQuantity::Vector(DVector::from_vec(vec![4.0, 6.0])));
+        assert_eq!(
+            c,
+            ConservedQuantity::Vector(DVector::from_vec(vec![4.0, 6.0]))
+        );
     }
 
     #[test]

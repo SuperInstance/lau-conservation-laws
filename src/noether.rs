@@ -5,8 +5,8 @@
 //! each symmetry generator produces a discrete conserved quantity that should be preserved
 //! up to numerical precision under the discrete evolution.
 
-use nalgebra::{DVector, DMatrix};
-use serde::{Serialize, Deserialize};
+use nalgebra::{DMatrix, DVector};
+use serde::{Deserialize, Serialize};
 
 /// A continuous symmetry that generates a conserved quantity via Noether's theorem.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,19 +31,28 @@ impl Symmetry {
     /// Apply the symmetry transformation to a state vector.
     pub fn transform(&self, state: &DVector<f64>, epsilon: f64) -> DVector<f64> {
         let n = state.nrows();
-        assert_eq!(self.generator.nrows(), n);
-        assert_eq!(self.generator.ncols(), n);
+        if self.generator.shape() != (n, n) {
+            return DVector::from_element(n, f64::NAN);
+        }
         state + self.generator.scale(epsilon) * state
     }
 
-    /// Compute the Noether charge: J = Q^T · G · Q / 2.
-    /// For a state vector Q and generator G, the conserved charge is Q^T G Q.
+    /// Noether charge `J = p^T G q` for the point transformation `dq = eps G q`.
+    ///
+    /// `state` is `(q, p)` stacked: coordinates first, then their conjugate
+    /// momenta, so its length is twice the size of `G`. For planar rotation
+    /// this is the angular momentum `x p_y - y p_x`. Any other shape gives NaN.
+    ///
+    /// `J` is conserved only if the system's Lagrangian is invariant under the
+    /// transformation. This crate does not check that.
     pub fn noether_charge(&self, state: &DVector<f64>) -> f64 {
-        let gt = &self.generator.transpose();
-        // charge = 0.5 * Q^T * (G + G^T) * Q
-        let sym_part = &self.generator + gt;
-        let temp = &sym_part * state;
-        0.5 * state.dot(&temp)
+        let n = self.generator.nrows();
+        if self.generator.ncols() != n || state.nrows() != 2 * n {
+            return f64::NAN;
+        }
+        let q = state.rows(0, n);
+        let p = state.rows(n, n);
+        p.dot(&(&self.generator * q))
     }
 
     /// Check if the generator is antisymmetric (as for angular momentum / rotations).
@@ -68,18 +77,29 @@ pub struct NoetherPair {
 
 impl NoetherPair {
     pub fn new(symmetry: Symmetry, tolerance: f64) -> Self {
-        NoetherPair { symmetry, tolerance }
+        NoetherPair {
+            symmetry,
+            tolerance,
+        }
     }
 
     /// Verify that the Noether charge is conserved between two states.
-    pub fn verify_conservation(&self, state_before: &DVector<f64>, state_after: &DVector<f64>) -> bool {
+    pub fn verify_conservation(
+        &self,
+        state_before: &DVector<f64>,
+        state_after: &DVector<f64>,
+    ) -> bool {
         let charge_before = self.symmetry.noether_charge(state_before);
         let charge_after = self.symmetry.noether_charge(state_after);
         (charge_before - charge_after).abs() < self.tolerance
     }
 
     /// Compute conservation error.
-    pub fn conservation_error(&self, state_before: &DVector<f64>, state_after: &DVector<f64>) -> f64 {
+    pub fn conservation_error(
+        &self,
+        state_before: &DVector<f64>,
+        state_after: &DVector<f64>,
+    ) -> f64 {
         let charge_before = self.symmetry.noether_charge(state_before);
         let charge_after = self.symmetry.noether_charge(state_after);
         (charge_before - charge_after).abs()
@@ -90,46 +110,30 @@ impl NoetherPair {
 pub fn discretize_symmetry(symmetry: &Symmetry, n_steps: usize) -> Vec<DMatrix<f64>> {
     let epsilon = 2.0 * std::f64::consts::PI / n_steps as f64;
     let n = symmetry.generator.nrows();
+    let size = n.saturating_mul(n).saturating_mul(n_steps);
+    if symmetry.generator.ncols() != n || size > 1 << 22 {
+        return Vec::new();
+    }
     (0..n_steps)
         .map(|k| {
             let angle = epsilon * k as f64;
-            // First-order approximation: I + angle * G
-            DMatrix::identity(n, n) + symmetry.generator.scale(angle)
+            // exp(angle * G)
+            symmetry.generator.scale(angle).exp()
         })
         .collect()
 }
 
-/// Build the standard Noether pairs for a 2D system:
-/// - Time translation → energy (H)
-/// - Space translation → momentum (p)
-/// - Rotation → angular momentum (L)
+/// The planar symmetry that a linear generator can express: rotation, whose
+/// charge is angular momentum. State is `(x, y, p_x, p_y)`.
+///
+/// Translation is not linear in `q`, and energy (time translation) does not
+/// come from a map of `q`, so neither is offered here.
 pub fn standard_2d_noether_pairs(tolerance: f64) -> Vec<NoetherPair> {
-    let mut pairs = Vec::new();
-
-    // Energy conservation (Hamiltonian symmetry)
-    let h_gen = DMatrix::from_row_slice(2, 2, &[0.0, -1.0, 1.0, 0.0]);
-    pairs.push(NoetherPair::new(
-        Symmetry::new("time translation", h_gen, "energy"),
+    let generator = DMatrix::from_row_slice(2, 2, &[0.0, -1.0, 1.0, 0.0]);
+    vec![NoetherPair::new(
+        Symmetry::new("rotation", generator, "angular momentum"),
         tolerance,
-    ));
-
-    // x-momentum conservation
-    let _px_gen = DMatrix::from_row_slice(2, 2, &[0.0, 0.0, 0.0, 0.0]);
-    // Use a non-trivial generator: shear in x
-    let px_gen = DMatrix::from_row_slice(2, 2, &[0.0, 1.0, 0.0, 0.0]);
-    pairs.push(NoetherPair::new(
-        Symmetry::new("x-translation", px_gen, "x-momentum"),
-        tolerance,
-    ));
-
-    // Angular momentum conservation (rotation generator)
-    let l_gen = DMatrix::from_row_slice(2, 2, &[0.0, -1.0, 1.0, 0.0]);
-    pairs.push(NoetherPair::new(
-        Symmetry::new("rotation", l_gen, "angular momentum"),
-        tolerance,
-    ));
-
-    pairs
+    )]
 }
 
 #[cfg(test)]
@@ -151,11 +155,9 @@ mod tests {
     fn test_noether_charge_antisymmetric() {
         let gen = DMatrix::from_row_slice(2, 2, &[0.0, -1.0, 1.0, 0.0]);
         let sym = Symmetry::new("rotation", gen, "L");
-        // For antisymmetric G, charge should be Q^T * G * Q = 0 for any Q
-        // (since antisymmetric quadratic form vanishes)
-        let state = DVector::from_vec(vec![3.0, 4.0]);
-        let charge = sym.noether_charge(&state);
-        assert!(charge.abs() < 1e-10);
+        // (q, p) = (3, 4, 1, 2): x p_y - y p_x = 3*2 - 4*1 = 2
+        let state = DVector::from_vec(vec![3.0, 4.0, 1.0, 2.0]);
+        assert!((sym.noether_charge(&state) - 2.0).abs() < 1e-10);
     }
 
     #[test]
@@ -179,7 +181,7 @@ mod tests {
         let sym = Symmetry::new("scaling", gen, "charge");
         let pair = NoetherPair::new(sym, 1e-8);
 
-        let state = DVector::from_vec(vec![2.0, 3.0]);
+        let state = DVector::from_vec(vec![2.0, 3.0, 1.0, 1.0]);
         // Same state should be trivially conserved
         assert!(pair.verify_conservation(&state, &state));
     }
@@ -190,8 +192,8 @@ mod tests {
         let sym = Symmetry::new("test", gen, "charge");
         let pair = NoetherPair::new(sym, 1e-8);
 
-        let before = DVector::from_vec(vec![2.0, 3.0]);
-        let after = DVector::from_vec(vec![2.1, 3.0]);
+        let before = DVector::from_vec(vec![2.0, 3.0, 1.0, 1.0]);
+        let after = DVector::from_vec(vec![2.1, 3.0, 1.0, 1.0]);
         let error = pair.conservation_error(&before, &after);
         assert!(error > 0.0);
     }
@@ -212,30 +214,17 @@ mod tests {
     #[test]
     fn test_standard_2d_noether_pairs() {
         let pairs = standard_2d_noether_pairs(1e-10);
-        assert_eq!(pairs.len(), 3);
-        assert_eq!(pairs[0].symmetry.name, "time translation");
-        assert_eq!(pairs[1].symmetry.name, "x-translation");
-        assert_eq!(pairs[2].symmetry.name, "rotation");
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].symmetry.name, "rotation");
     }
 
     #[test]
     fn test_rotation_preserves_noether_charge() {
-        // Rotation generator is antisymmetric; for a symmetric charge matrix,
-        // the charge is preserved under rotation.
-        let gen = DMatrix::from_row_slice(2, 2, &[1.0, 0.0, 0.0, 0.0]);
-        let sym = Symmetry::new("charge", gen, "q");
-        let pair = NoetherPair::new(sym, 1e-8);
-
-        let state = DVector::from_vec(vec![1.0, 0.0]);
-        // Apply small rotation manually: R(θ) * state
-        let theta: f64 = 0.1;
-        let rotated = DVector::from_vec(vec![
-            state[0] * theta.cos() - state[1] * theta.sin(),
-            state[0] * theta.sin() + state[1] * theta.cos(),
-        ]);
-        // Charge Q^T * diag(1,0) * Q = x^2, which is NOT rotation-invariant
-        // So this should fail conservation (that's the correct physics)
-        let error = pair.conservation_error(&state, &rotated);
-        assert!(error > 1e-3); // Should not be conserved
+        // Rotating q and p together keeps the angular momentum.
+        let pair = &standard_2d_noether_pairs(1e-8)[0];
+        let (c, t) = (0.1f64.cos(), 0.1f64.sin());
+        let state = DVector::from_vec(vec![1.0, 0.0, 0.5, 2.0]);
+        let rotated = DVector::from_vec(vec![c, t, 0.5 * c - 2.0 * t, 0.5 * t + 2.0 * c]);
+        assert!(pair.conservation_error(&state, &rotated) < 1e-12);
     }
 }

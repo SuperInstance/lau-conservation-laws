@@ -1,6 +1,6 @@
 //! Entropy production tracking: second law of thermodynamics in discrete systems.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Entropy tracker for a discrete system.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,7 +21,11 @@ impl EntropyTracker {
 
     /// Compute Shannon entropy of a probability distribution.
     pub fn shannon_entropy(probs: &[f64]) -> f64 {
-        probs.iter()
+        if probs.iter().any(|p| !p.is_finite() || *p < 0.0) {
+            return f64::NAN;
+        }
+        probs
+            .iter()
             .filter(|&&p| p > 1e-15)
             .map(|&p| -p * p.ln())
             .sum()
@@ -29,7 +33,12 @@ impl EntropyTracker {
 
     /// Compute Boltzmann entropy: S = ln(W) where W is the number of microstates.
     pub fn boltzmann_entropy(n_microstates: u64) -> f64 {
-        if n_microstates <= 1 { 0.0 } else { (n_microstates as f64).ln() }
+        // ln 0 is undefined: a system has at least one microstate.
+        if n_microstates == 0 {
+            f64::NAN
+        } else {
+            (n_microstates as f64).ln()
+        }
     }
 
     /// Record entropy at current step.
@@ -39,6 +48,9 @@ impl EntropyTracker {
 
     /// Check that entropy is non-decreasing (second law).
     pub fn is_non_decreasing(&self) -> bool {
+        if self.history.iter().any(|s| !s.is_finite()) {
+            return false;
+        }
         for w in self.history.windows(2) {
             if w[1] < w[0] - self.tolerance {
                 return false;

@@ -1,7 +1,7 @@
 //! Conservation verification: check that discrete schemes preserve conserved quantities.
 
-use serde::{Serialize, Deserialize};
 use crate::finite_volume::FiniteVolumeScheme;
+use serde::{Deserialize, Serialize};
 
 /// Result of a conservation verification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,7 +48,8 @@ impl ConservationVerifier {
                 final_total: self.history.last().copied().unwrap_or(0.0),
                 error: 0.0,
                 relative_error: 0.0,
-                passed: true,
+                // One reading shows nothing.
+                passed: false,
             };
         }
 
@@ -67,7 +68,8 @@ impl ConservationVerifier {
             final_total: final_val,
             error,
             relative_error,
-            passed: error < self.tolerance,
+            // Every reading must agree, not only the last one.
+            passed: self.max_deviation() < self.tolerance,
         }
     }
 
@@ -79,13 +81,23 @@ impl ConservationVerifier {
         tolerance: f64,
     ) -> VerificationResult {
         let mut verifier = ConservationVerifier::new("FV mass conservation", tolerance);
-        verifier.record(scheme.total());
-
+        // Keep first, worst and last, so memory does not grow with n_steps.
+        let initial = scheme.total();
+        let (mut worst, mut deviation) = (initial, 0.0_f64);
         for _ in 0..n_steps {
             scheme.evolve(velocity, 1);
+            let total = scheme.total();
+            let d = (total - initial).abs();
+            if d.is_nan() || d > deviation {
+                (worst, deviation) = (total, d);
+            }
+        }
+        verifier.record(initial);
+        // With no step taken there is only one reading, which proves nothing.
+        if n_steps > 0 {
+            verifier.record(worst);
             verifier.record(scheme.total());
         }
-
         verifier.verify()
     }
 
@@ -95,7 +107,10 @@ impl ConservationVerifier {
             return 0.0;
         }
         let initial = self.history[0];
-        self.history.iter().map(|v| (v - initial).abs()).fold(0.0_f64, f64::max)
+        self.history
+            .iter()
+            .map(|v| (v - initial).abs())
+            .fold(0.0_f64, |m, d| if d.is_nan() || d > m { d } else { m })
     }
 
     /// Compute the drift rate: average change per step.
@@ -117,7 +132,8 @@ impl ConservationVerifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finite_volume::{FiniteVolumeScheme, BoundaryCondition};
+    use crate::finite_volume::{BoundaryCondition, FiniteVolumeScheme};
+    use nalgebra::DVector;
 
     #[test]
     fn test_verifier_records_history() {
@@ -155,7 +171,7 @@ mod tests {
         let mut v = ConservationVerifier::new("mass", 1e-8);
         v.record(5.0);
         let result = v.verify();
-        assert!(result.passed);
+        assert!(!result.passed);
     }
 
     #[test]
@@ -192,7 +208,8 @@ mod tests {
     fn test_verify_fv_periodic() {
         let n = 20;
         let initial = DVector::from_vec((0..n).map(|i| (i as f64 * 0.5).sin()).collect());
-        let mut scheme = FiniteVolumeScheme::new(n, initial, 0.1, 0.01, BoundaryCondition::Periodic);
+        let mut scheme =
+            FiniteVolumeScheme::new(n, initial, 0.1, 0.01, BoundaryCondition::Periodic);
         let result = ConservationVerifier::verify_fv_scheme(&mut scheme, 0.5, 50, 1e-6);
         assert!(result.passed);
     }
