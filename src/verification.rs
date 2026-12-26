@@ -1,7 +1,7 @@
 //! Conservation verification: check that discrete schemes preserve conserved quantities.
 
-use serde::{Serialize, Deserialize};
 use crate::finite_volume::FiniteVolumeScheme;
+use serde::{Deserialize, Serialize};
 
 /// Result of a conservation verification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,7 +104,10 @@ impl ConservationVerifier {
             return 0.0;
         }
         let initial = self.history[0];
-        self.history.iter().map(|v| (v - initial).abs()).fold(0.0_f64, |m, d| if d.is_nan() || d > m { d } else { m })
+        self.history
+            .iter()
+            .map(|v| (v - initial).abs())
+            .fold(0.0_f64, |m, d| if d.is_nan() || d > m { d } else { m })
     }
 
     /// Compute the drift rate: average change per step.
@@ -126,7 +129,7 @@ impl ConservationVerifier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::finite_volume::{FiniteVolumeScheme, BoundaryCondition};
+    use crate::finite_volume::{BoundaryCondition, FiniteVolumeScheme};
     use nalgebra::DVector;
 
     #[test]
@@ -202,7 +205,8 @@ mod tests {
     fn test_verify_fv_periodic() {
         let n = 20;
         let initial = DVector::from_vec((0..n).map(|i| (i as f64 * 0.5).sin()).collect());
-        let mut scheme = FiniteVolumeScheme::new(n, initial, 0.1, 0.01, BoundaryCondition::Periodic);
+        let mut scheme =
+            FiniteVolumeScheme::new(n, initial, 0.1, 0.01, BoundaryCondition::Periodic);
         let result = ConservationVerifier::verify_fv_scheme(&mut scheme, 0.5, 50, 1e-6);
         assert!(result.passed);
     }

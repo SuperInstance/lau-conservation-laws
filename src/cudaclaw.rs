@@ -3,7 +3,7 @@
 //! This module shows that CUDAclaw's cell agents execute a finite-volume scheme,
 //! linking the conservation law framework to GPU-accelerated agent simulations.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// A CUDAclaw cell agent that carries a conserved quantity.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -17,7 +17,13 @@ pub struct CellAgent {
 
 impl CellAgent {
     pub fn new(id: usize, position: (f64, f64), quantity: f64) -> Self {
-        CellAgent { id, position, quantity, flux_in: 0.0, flux_out: 0.0 }
+        CellAgent {
+            id,
+            position,
+            quantity,
+            flux_in: 0.0,
+            flux_out: 0.0,
+        }
     }
 
     /// Net flux change.
@@ -43,9 +49,11 @@ pub struct CellGrid {
 
 impl CellGrid {
     pub fn new_1d(_n: usize, dx: f64, initial: &[f64]) -> Self {
-        let cells: Vec<CellAgent> = initial.iter().enumerate().map(|(i, &q)| {
-            CellAgent::new(i, (i as f64 * dx, 0.0), q)
-        }).collect();
+        let cells: Vec<CellAgent> = initial
+            .iter()
+            .enumerate()
+            .map(|(i, &q)| CellAgent::new(i, (i as f64 * dx, 0.0), q))
+            .collect();
         CellGrid { cells, dx, dy: 0.0 }
     }
 
@@ -58,14 +66,16 @@ impl CellGrid {
     pub fn step_periodic(&mut self, velocity: f64, dt: f64) {
         let n = self.cells.len();
         // Compute fluxes first
-        let fluxes: Vec<f64> = (0..n).map(|i| {
-            let right = (i + 1) % n;
-            if velocity >= 0.0 {
-                velocity * self.cells[i].quantity
-            } else {
-                velocity * self.cells[right].quantity
-            }
-        }).collect();
+        let fluxes: Vec<f64> = (0..n)
+            .map(|i| {
+                let right = (i + 1) % n;
+                if velocity >= 0.0 {
+                    velocity * self.cells[i].quantity
+                } else {
+                    velocity * self.cells[right].quantity
+                }
+            })
+            .collect();
 
         // Apply conservative update
         for i in 0..n {

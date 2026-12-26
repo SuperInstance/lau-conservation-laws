@@ -1,7 +1,7 @@
 //! Finite volume schemes: flux computation, stencil assembly, conservative discretization.
 
-use nalgebra::{DVector, DMatrix};
-use serde::{Serialize, Deserialize};
+use nalgebra::{DMatrix, DVector};
+use serde::{Deserialize, Serialize};
 
 /// A numerical flux across a cell face.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,7 +14,12 @@ pub struct Flux {
 
 impl Flux {
     pub fn new(value: f64, face: usize, left: usize, right: usize) -> Self {
-        Flux { value, face, left_cell: left, right_cell: right }
+        Flux {
+            value,
+            face,
+            left_cell: left,
+            right_cell: right,
+        }
     }
 }
 
@@ -31,7 +36,11 @@ pub struct Stencil {
 
 impl Stencil {
     pub fn new(cells: Vec<usize>, weights: Vec<f64>, center: usize) -> Self {
-        Stencil { cells, weights, center }
+        Stencil {
+            cells,
+            weights,
+            center,
+        }
     }
 
     /// Standard 3-point stencil for 1D FV.
@@ -47,7 +56,7 @@ impl Stencil {
     pub fn five_point(cells: [usize; 5], center: usize) -> Self {
         Stencil {
             cells: cells.to_vec(),
-            weights: vec![1.0/12.0, -2.0/3.0, 0.0, 2.0/3.0, -1.0/12.0],
+            weights: vec![1.0 / 12.0, -2.0 / 3.0, 0.0, 2.0 / 3.0, -1.0 / 12.0],
             center,
         }
     }
@@ -100,9 +109,19 @@ pub enum BoundaryCondition {
 }
 
 impl FiniteVolumeScheme {
-    pub fn new(n_cells: usize, initial: DVector<f64>, dx: f64, dt: f64, boundary: BoundaryCondition) -> Self {
+    pub fn new(
+        n_cells: usize,
+        initial: DVector<f64>,
+        dx: f64,
+        dt: f64,
+        boundary: BoundaryCondition,
+    ) -> Self {
         // The state is the authority on the number of cells.
-        let n_cells = if initial.nrows() == n_cells { n_cells } else { initial.nrows() };
+        let n_cells = if initial.nrows() == n_cells {
+            n_cells
+        } else {
+            initial.nrows()
+        };
         let stencils = Self::build_stencils(n_cells, &boundary);
         FiniteVolumeScheme {
             n_cells,
@@ -181,8 +200,8 @@ impl FiniteVolumeScheme {
                 _ if velocity >= 0.0 => self.state[left],
                 _ => self.state[right],
             };
-            let wall = matches!(self.boundary, BoundaryCondition::Reflecting)
-                && (face == 0 || face == n);
+            let wall =
+                matches!(self.boundary, BoundaryCondition::Reflecting) && (face == 0 || face == n);
             let flux_value = if wall { 0.0 } else { velocity * upwind };
             fluxes.push(Flux::new(flux_value, face, left, right));
         }
@@ -242,7 +261,12 @@ impl FiniteVolumeScheme {
     pub fn check_conservation(&self, velocity: f64) -> bool {
         let new_state = self.step(velocity);
         let total_after: f64 = new_state.iter().sum();
-        let scale: f64 = self.state.iter().chain(new_state.iter()).map(|x| x.abs()).sum();
+        let scale: f64 = self
+            .state
+            .iter()
+            .chain(new_state.iter())
+            .map(|x| x.abs())
+            .sum();
         scale.is_finite() && (self.total() - total_after).abs() <= 1e-12 * scale
     }
 }
@@ -332,7 +356,8 @@ mod tests {
         let n = 20;
         let initial = DVector::from_vec((0..n).map(|i| (i as f64 * 0.3).sin()).collect());
         let total_before: f64 = initial.iter().sum();
-        let mut scheme = FiniteVolumeScheme::new(n, initial, 0.1, 0.01, BoundaryCondition::Periodic);
+        let mut scheme =
+            FiniteVolumeScheme::new(n, initial, 0.1, 0.01, BoundaryCondition::Periodic);
         scheme.evolve(0.5, 100);
         let total_after: f64 = scheme.state.iter().sum();
         assert!((total_before - total_after).abs() < 1e-6);

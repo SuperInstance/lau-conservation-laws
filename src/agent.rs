@@ -1,6 +1,6 @@
 //! Agent fleet charge tracking: conservation of total charge across agent populations.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// An individual agent carrying a charge.
@@ -125,9 +125,13 @@ impl AgentConservation {
 
     /// Verify conservation across all recorded values.
     pub fn verify(&self) -> bool {
-        if self.history.is_empty() { return true; }
+        if self.history.is_empty() {
+            return true;
+        }
         let first = self.history[0];
-        self.history.iter().all(|v| (v - first).abs() < self.tolerance)
+        self.history
+            .iter()
+            .all(|v| (v - first).abs() < self.tolerance)
     }
 
     /// Perform a transfer and record.
@@ -160,10 +164,7 @@ mod tests {
 
     #[test]
     fn test_fleet_transfer() {
-        let mut fleet = AgentFleet::new(vec![
-            Agent::new("a", 100.0),
-            Agent::new("b", 50.0),
-        ]);
+        let mut fleet = AgentFleet::new(vec![Agent::new("a", 100.0), Agent::new("b", 50.0)]);
         fleet.transfer("a", "b", 30.0).unwrap();
         assert!((fleet.agents["a"].charge - 70.0).abs() < 1e-10);
         assert!((fleet.agents["b"].charge - 80.0).abs() < 1e-10);
@@ -171,10 +172,7 @@ mod tests {
 
     #[test]
     fn test_transfer_conserves() {
-        let mut fleet = AgentFleet::new(vec![
-            Agent::new("a", 100.0),
-            Agent::new("b", 50.0),
-        ]);
+        let mut fleet = AgentFleet::new(vec![Agent::new("a", 100.0), Agent::new("b", 50.0)]);
         let before = fleet.total_charge();
         fleet.transfer("a", "b", 30.0).unwrap();
         assert!((fleet.total_charge() - before).abs() < 1e-10);
@@ -188,20 +186,14 @@ mod tests {
 
     #[test]
     fn test_is_conserved() {
-        let mut fleet = AgentFleet::new(vec![
-            Agent::new("a", 100.0),
-            Agent::new("b", 50.0),
-        ]);
+        let mut fleet = AgentFleet::new(vec![Agent::new("a", 100.0), Agent::new("b", 50.0)]);
         fleet.transfer("a", "b", 25.0).unwrap();
         assert!(fleet.is_conserved(1e-10));
     }
 
     #[test]
     fn test_agent_conservation_tracker() {
-        let fleet = AgentFleet::new(vec![
-            Agent::new("a", 100.0),
-            Agent::new("b", 50.0),
-        ]);
+        let fleet = AgentFleet::new(vec![Agent::new("a", 100.0), Agent::new("b", 50.0)]);
         let mut tracker = AgentConservation::new(fleet, 1e-10);
         tracker.transfer_and_record("a", "b", 10.0).unwrap();
         tracker.transfer_and_record("b", "a", 5.0).unwrap();
@@ -210,10 +202,7 @@ mod tests {
 
     #[test]
     fn test_fleet_len() {
-        let fleet = AgentFleet::new(vec![
-            Agent::new("a", 1.0),
-            Agent::new("b", 2.0),
-        ]);
+        let fleet = AgentFleet::new(vec![Agent::new("a", 1.0), Agent::new("b", 2.0)]);
         assert_eq!(fleet.len(), 2);
         assert!(!fleet.is_empty());
     }

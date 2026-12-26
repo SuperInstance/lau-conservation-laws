@@ -8,7 +8,10 @@ use nalgebra::{DMatrix, DVector};
 struct Rng(u64);
 impl Rng {
     fn f(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 11) as f64 / (1u64 << 52) as f64 - 1.0
     }
 }
@@ -39,7 +42,11 @@ fn rotation_charge_is_angular_momentum() {
 fn replicas_of_one_node_converge_and_transfers_retry_safely() {
     let mut a = SmartCRDT::new("a", 10.0);
     let mut replica = a.clone();
-    let op = |id: &str, d| CrdtOp { id: id.into(), charge_delta: d, timestamp: 1 };
+    let op = |id: &str, d| CrdtOp {
+        id: id.into(),
+        charge_delta: d,
+        timestamp: 1,
+    };
     replica.apply_local(op("x", 5.0));
     a.merge(&replica);
     a.merge(&replica);
@@ -77,7 +84,9 @@ fn ghost_step(u: &[f64], c: f64, v: f64, bc: &B) -> Vec<f64> {
     let mut g = vec![l];
     g.extend_from_slice(u);
     g.push(r);
-    let mut f: Vec<f64> = (0..=n).map(|i| v * if v >= 0.0 { g[i] } else { g[i + 1] }).collect();
+    let mut f: Vec<f64> = (0..=n)
+        .map(|i| v * if v >= 0.0 { g[i] } else { g[i + 1] })
+        .collect();
     if matches!(bc, B::Reflecting) {
         f[0] = 0.0;
         f[n] = 0.0;

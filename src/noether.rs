@@ -5,8 +5,8 @@
 //! each symmetry generator produces a discrete conserved quantity that should be preserved
 //! up to numerical precision under the discrete evolution.
 
-use nalgebra::{DVector, DMatrix};
-use serde::{Serialize, Deserialize};
+use nalgebra::{DMatrix, DVector};
+use serde::{Deserialize, Serialize};
 
 /// A continuous symmetry that generates a conserved quantity via Noether's theorem.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,18 +77,29 @@ pub struct NoetherPair {
 
 impl NoetherPair {
     pub fn new(symmetry: Symmetry, tolerance: f64) -> Self {
-        NoetherPair { symmetry, tolerance }
+        NoetherPair {
+            symmetry,
+            tolerance,
+        }
     }
 
     /// Verify that the Noether charge is conserved between two states.
-    pub fn verify_conservation(&self, state_before: &DVector<f64>, state_after: &DVector<f64>) -> bool {
+    pub fn verify_conservation(
+        &self,
+        state_before: &DVector<f64>,
+        state_after: &DVector<f64>,
+    ) -> bool {
         let charge_before = self.symmetry.noether_charge(state_before);
         let charge_after = self.symmetry.noether_charge(state_after);
         (charge_before - charge_after).abs() < self.tolerance
     }
 
     /// Compute conservation error.
-    pub fn conservation_error(&self, state_before: &DVector<f64>, state_after: &DVector<f64>) -> f64 {
+    pub fn conservation_error(
+        &self,
+        state_before: &DVector<f64>,
+        state_after: &DVector<f64>,
+    ) -> f64 {
         let charge_before = self.symmetry.noether_charge(state_before);
         let charge_after = self.symmetry.noether_charge(state_after);
         (charge_before - charge_after).abs()

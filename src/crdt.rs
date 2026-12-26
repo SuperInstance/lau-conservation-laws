@@ -4,7 +4,7 @@
 //! invariants analogous to conservation laws. This module defines a SmartCRDT
 //! whose merge operation conserves a "charge" quantity.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 /// A CRDT operation that carries a charge delta.
@@ -130,7 +130,11 @@ pub fn fleet_total(nodes: &[SmartCRDT]) -> f64 {
 }
 
 /// Verify that a merge operation preserved total fleet charge.
-pub fn verify_merge_conservation(before: &[SmartCRDT], after: &[SmartCRDT], tolerance: f64) -> bool {
+pub fn verify_merge_conservation(
+    before: &[SmartCRDT],
+    after: &[SmartCRDT],
+    tolerance: f64,
+) -> bool {
     let total_before = fleet_total(before);
     let total_after = fleet_total(after);
     (total_before - total_after).abs() < tolerance
@@ -174,7 +178,11 @@ mod tests {
     fn test_crdt_merge_syncs_log() {
         let mut a = SmartCRDT::new("a", 100.0);
         let mut b = SmartCRDT::new("b", 50.0);
-        a.apply_local(CrdtOp { id: "op1".into(), charge_delta: 5.0, timestamp: 1 });
+        a.apply_local(CrdtOp {
+            id: "op1".into(),
+            charge_delta: 5.0,
+            timestamp: 1,
+        });
         b.merge(&a);
         assert!(b.log.contains_key("op1"));
     }
@@ -203,10 +211,7 @@ mod tests {
 
     #[test]
     fn test_verify_merge_conservation() {
-        let before = vec![
-            SmartCRDT::new("a", 100.0),
-            SmartCRDT::new("b", 200.0),
-        ];
+        let before = vec![SmartCRDT::new("a", 100.0), SmartCRDT::new("b", 200.0)];
         let mut after = before.clone();
         after[0].charge -= 50.0;
         after[1].charge += 50.0;
@@ -215,10 +220,7 @@ mod tests {
 
     #[test]
     fn test_verify_merge_violation() {
-        let before = vec![
-            SmartCRDT::new("a", 100.0),
-            SmartCRDT::new("b", 200.0),
-        ];
+        let before = vec![SmartCRDT::new("a", 100.0), SmartCRDT::new("b", 200.0)];
         let mut after = before.clone();
         after[0].charge -= 50.0;
         after[1].charge += 40.0; // 10 lost

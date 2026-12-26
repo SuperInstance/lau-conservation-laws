@@ -1,6 +1,6 @@
 //! Entropy production tracking: second law of thermodynamics in discrete systems.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// Entropy tracker for a discrete system.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,7 +24,8 @@ impl EntropyTracker {
         if probs.iter().any(|p| !p.is_finite() || *p < 0.0) {
             return f64::NAN;
         }
-        probs.iter()
+        probs
+            .iter()
             .filter(|&&p| p > 1e-15)
             .map(|&p| -p * p.ln())
             .sum()
@@ -33,7 +34,11 @@ impl EntropyTracker {
     /// Compute Boltzmann entropy: S = ln(W) where W is the number of microstates.
     pub fn boltzmann_entropy(n_microstates: u64) -> f64 {
         // ln 0 is undefined: a system has at least one microstate.
-        if n_microstates == 0 { f64::NAN } else { (n_microstates as f64).ln() }
+        if n_microstates == 0 {
+            f64::NAN
+        } else {
+            (n_microstates as f64).ln()
+        }
     }
 
     /// Record entropy at current step.
