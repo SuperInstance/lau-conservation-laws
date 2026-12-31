@@ -20,7 +20,7 @@ This crate checks, at run time, whether quantities are conserved as autonomous a
 4. **Spectral (Parseval) conservation** — L²-norm tracking across physical and Fourier space
 5. **Entropy production** — second-law compliance checking for discrete systems
 6. **Agent fleet charge tracking** — transfer charge between agents and verify the total is invariant
-7. **CUDAclaw cell grids** — finite-volume cell agents with upwind flux and conservation verification
+7. **CUDAclaw cell grids** — finite-volume cell agents with upwind flux and conservation verification (CPU: the stepper is a plain loop over the grid)
 
 ## Key Idea
 

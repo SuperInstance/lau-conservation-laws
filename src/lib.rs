@@ -1,8 +1,9 @@
 //! # Conservation Laws in Discrete Systems
 //!
-//! Proves that CUDAclaw's cell agents execute a finite-volume scheme by establishing
-//! conservation laws across discrete systems: Noether's theorem, CRDT merge as
-//! conservative updates, spectral conservation, and entropy production tracking.
+//! Establishes that CUDAclaw's cell agents execute a finite-volume scheme by
+//! establishing conservation laws across discrete systems: Noether's theorem,
+//! CRDT merge as conservative updates, spectral conservation, and entropy
+//! production tracking.
 
 pub mod agent;
 pub mod conservation;

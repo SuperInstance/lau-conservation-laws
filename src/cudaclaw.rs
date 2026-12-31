@@ -1,7 +1,9 @@
 //! CUDAclaw integration: connecting conservation laws to cell-agent execution.
 //!
 //! This module shows that CUDAclaw's cell agents execute a finite-volume scheme,
-//! linking the conservation law framework to GPU-accelerated agent simulations.
+//! linking the conservation law framework to cell-agent simulations. The stepper
+//! (`CellGrid::step_periodic`) is a plain CPU loop over the grid; nothing here
+//! runs on a GPU.
 
 use serde::{Deserialize, Serialize};
 
